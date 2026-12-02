@@ -140,23 +140,51 @@ async function clearAllKVData() {
     await namespace.delete(key.name)
   }
 }
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms))
+}
 async function broadcastToAll(text) {
-  const { keys } = await sBot.list({ prefix: 'topic-for-' })
+  const chunks = []
+  for (let i = 0; i < text.length; i += 4096) {
+    chunks.push(text.slice(i, i + 4096))
+  }
+  const uids = []
+  let cursor = undefined
+  do {
+    const page = await sBot.list({ prefix: 'topic-for-', cursor })
+    for (const key of page.keys || []) {
+      const uid = Number(String(key.name).replace('topic-for-', ''))
+      if (Number.isFinite(uid)) uids.push(uid)
+    }
+    cursor = page.list_complete ? undefined : page.cursor
+  } while (cursor)
   let ok = 0
   const failed = []
-  for (const key of keys) {
-    const uid = Number(key.name.replace('topic-for-', ''))
+  for (const uid of uids) {
+    let sent = true
     try {
-      const res = await sendMessage({ chat_id: uid, text })
-      if (res.ok) ok++
-      else failed.push(uid)
+      for (const chunk of chunks) {
+        let res = await sendMessage({ chat_id: uid, text: chunk })
+        if (!res.ok && res.error_code === 429) {
+          const wait = Math.min((res.parameters && res.parameters.retry_after) || 1, 60) * 1000
+          await sleep(wait)
+          res = await sendMessage({ chat_id: uid, text: chunk })
+        }
+        if (!res.ok) {
+          sent = false
+          break
+        }
+        await sleep(50)
+      }
     } catch (e) {
-      failed.push(uid)
+      sent = false
     }
+    if (sent) ok++
+    else failed.push(uid)
   }
   return sendMessage({
     chat_id: ADMIN_UID,
-    text: `广播完成：成功 ${ok}/${keys.length}${failed.length ? `，失败：${failed.join(', ')}` : ''}`,
+    text: `广播完成：成功 ${ok}/${uids.length}${failed.length ? `，失败：${failed.join(', ')}` : ''}`,
   })
 }
 async function handleStartCommand(message) {
@@ -233,9 +261,7 @@ async function handlePrivateMessage(message) {
         })
       }
     }
-    if (forwardRes.ok) {
-      await sBot.put(`msg-map-${forwardRes.result.message_id}`, userID)
-    } else {
+    if (!forwardRes.ok) {
       console.error('转发消息失败:', forwardRes)
       await sendMessage({ chat_id: userID, text: '转发失败，请稍后再试。' })
     }
