@@ -11,16 +11,8 @@ function apiUrl(methodName, params = null) {
   }
   return `https://api.telegram.org/bot${TOKEN}/${methodName}${query}`
 }
-async function requestTelegram(methodName, body, params = null) {
-  try {
-    const res = await fetch(apiUrl(methodName, params), body);
-    const data = await res.json().catch(() => null);
-    if (data && typeof data === 'object') return data;
-    return { ok: false, description: 'Telegram returned non-JSON response' };
-  } catch (err) {
-    console.error('requestTelegram failed:', methodName, err);
-    return { ok: false, description: String(err && err.message || err) };
-  }
+function requestTelegram(methodName, body, params = null) {
+  return fetch(apiUrl(methodName, params), body).then(r => r.json())
 }
 function makeReqBody(body) {
   return { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }
@@ -42,7 +34,7 @@ function deleteMessage(msg = {}) {
 }
 function sanitizeTopicName(name) {
   if (!name) return '未知用户'
-  return name.replace(/\s+/g, ' ').trim().slice(0, 66)
+  return Array.from(name).join('').replace(/\s+/g, ' ').trim().slice(0, 66)
 }
 addEventListener('fetch', event => {
   const url = new URL(event.request.url)
@@ -98,7 +90,7 @@ async function onMessage(message) {
         return
       }
       if (text === '/ban') {
-        await sBot.put(`blacklist-${targetuserID}`, JSON.stringify(true))
+        await sBot.put(`blacklist-${targetuserID}`, true)
         await sendMessage({
           chat_id: GROUP_CHAT_ID,
           message_thread_id: topicID,
@@ -190,15 +182,15 @@ async function handleStartCommand(message) {
       const createRes = await createForumTopic(GROUP_CHAT_ID, topicTitle)
       if (createRes.ok) {
         topicID = createRes.result.message_thread_id
-        await sBot.put(`topic-for-${userID}`, JSON.stringify(topicID))
-        await sBot.put(`topic-to-user-${topicID}`, JSON.stringify(userID))
+        await sBot.put(`topic-for-${userID}`, topicID)
+        await sBot.put(`topic-to-user-${topicID}`, userID)
       } else {
         throw new Error('创建话题失败')
       }
     } else {
       const existUser = await sBot.get(`topic-to-user-${topicID}`, { type: 'json' })
       if (!existUser) {
-        await sBot.put(`topic-to-user-${topicID}`, JSON.stringify(userID))
+        await sBot.put(`topic-to-user-${topicID}`, userID)
       }
     }
   } catch (err) {
@@ -242,7 +234,7 @@ async function handlePrivateMessage(message) {
       }
     }
     if (forwardRes.ok) {
-      await sBot.put(`msg-map-${forwardRes.result.message_id}`, JSON.stringify(userID))
+      await sBot.put(`msg-map-${forwardRes.result.message_id}`, userID)
     } else {
       console.error('转发消息失败:', forwardRes)
       await sendMessage({ chat_id: userID, text: '转发失败，请稍后再试。' })
@@ -262,8 +254,8 @@ async function recreateTopic(message) {
   const createRes = await createForumTopic(GROUP_CHAT_ID, topicTitle)
   if (createRes.ok) {
     const topicID = createRes.result.message_thread_id
-    await sBot.put(`topic-for-${userID}`, JSON.stringify(topicID))
-    await sBot.put(`topic-to-user-${topicID}`, JSON.stringify(userID))
+    await sBot.put(`topic-for-${userID}`, topicID)
+    await sBot.put(`topic-to-user-${topicID}`, userID)
     return topicID
   }
   return null
@@ -279,7 +271,7 @@ async function handleAdminMessageInTopic(message) {
     message_id: message.message_id,
   })
   if (res.ok) {
-    await sBot.put(`map-group2user-${message.message_id}`, JSON.stringify(res.result.message_id))
+    await sBot.put(`map-group2user-${message.message_id}`, res.result.message_id)
   }
 }
 async function onEditedMessage(message) {
