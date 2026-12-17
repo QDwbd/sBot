@@ -5,3 +5,4 @@
 你的用户名:[{{user}}](https://t.me/{{user}})
 [Shadowrocket配置](https://pz.11150126.xyz)
 [Egern配置](https://egern.11150126.xyz)
+[tg账号和大流量卡](https://qunimabi.de)
